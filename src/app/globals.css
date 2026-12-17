@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-white text-slate-800 antialiased; }
+  h1, h2, h3, h4 { @apply text-slate-900 tracking-tight; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2; }
+}
+
+@layer components {
+  .container-page { @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8; }
+  .prose-legal h2 { @apply mt-10 mb-3 text-xl font-semibold; }
+  .prose-legal h3 { @apply mt-6 mb-2 font-semibold; }
+  .prose-legal p, .prose-legal li { @apply text-slate-600 leading-7; }
+  .prose-legal ul { @apply list-disc pl-6 space-y-1; }
+  .prose-legal a { @apply text-brand-700 underline underline-offset-2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Plan {
+  FREE
+  PAYG
+  PRO
+  BUSINESS
+}
+
+enum ResultStatus {
+  VERIFIED
+  LIKELY
+  UNVERIFIED
+  NOT_FOUND
+  ERROR
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  name              String?
+  passwordHash      String
+  role              Role      @default(USER)
+  plan              Plan      @default(FREE)
+  planRenewsAt      DateTime?
+  credits           Int       @default(0)
+  suspended         Boolean   @default(false)
+  freeLimitOverride Int?
+  // Business (coming soon) — fields only
+  teamId            String?
+  seats             Int       @default(1)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sessions     Session[]
+  searches     SearchLog[]
+  payments     Payment[]
+  creditLedger CreditLedger[]
+  lists        SavedList[]
+  bulkJobs     BulkJob[]
+  loginEvents  LoginEvent[]
+  apiKeys      ApiKey[]
+  visitors     Visitor[]
+}
+
+model Session {
+  id        String   @id // sha256 of token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Business plan placeholder (coming soon)
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyHash    String    @unique
+  prefix     String
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+/// One row per IP address, the primary free-trial counter.
+model IpUsage {
+  ip            String    @id
+  freeUsed      Int       @default(0)
+  limitOverride Int?
+  blocked       Boolean   @default(false)
+  blockedReason String?
+  firstSeenAt   DateTime  @default(now())
+  lastSearchAt  DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([lastSearchAt])
+}
+
+/// One row per browser (signed cookie), the secondary free-trial counter.
+model Visitor {
+  id           String    @id @default(cuid())
+  freeUsed     Int       @default(0)
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  lastIp       String?
+  userAgent    String?
+  createdAt    DateTime  @default(now())
+  lastSearchAt DateTime?
+
+  searches SearchLog[]
+
+  @@index([userId])
+}
+
+/// Minimal search log. The found email address is NOT stored here.
+model SearchLog {
+  id          String       @id @default(cuid())
+  visitorId   String?
+  visitor     Visitor?     @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ip          String
+  inputType   String // linkedin | handle | manual | bulk
+  firstName   String
+  lastName    String
+  domain      String
+  status      ResultStatus
+  confidence  Int          @default(0)
+  charged     Boolean      @default(false)
+  chargeType  String? // free | credit
+  durationMs  Int          @default(0)
+  createdAt   DateTime     @default(now())
+
+  @@index([ip])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String
+  ip        String
+  userAgent String?
+  success   Boolean
+  kind      String   @default("login") // login | signup | logout
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Payment {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String // credits | subscription
+  packId     String
+  credits    Int      @default(0)
+  plan       Plan?
+  amountPaise Int
+  currency   String   @default("INR")
+  mode       String // demo | razorpay
+  status     String   @default("paid")
+  providerRef String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model CreditLedger {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  delta     Int
+  reason    String // purchase | search | bulk | admin | subscription
+  refId     String?
+  balance   Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model TrackingLink {
+  id        String   @id // short slug
+  label     String
+  targetUrl String
+  createdAt DateTime @default(now())
+  clicks    Click[]
+}
+
+model Click {
+  id        String       @id @default(cuid())
+  linkId    String
+  link      TrackingLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  ip        String
+  userAgent String?
+  referrer  String?
+  createdAt DateTime     @default(now())
+
+  @@index([linkId, createdAt])
+}
+
+model ErrorLog {
+  id        String   @id @default(cuid())
+  route     String
+  message   String
+  stack     String?
+  status    Int      @default(500)
+  userId    String?
+  ip        String?
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([resolved])
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  subject   String
+  message   String
+  ip        String
+  createdAt DateTime @default(now())
+}
+
+model DataRemovalRequest {
+  id          String    @id @default(cuid())
+  fullName    String
+  email       String
+  details     String?
+  requestType String // erasure | correction | access | withdraw_consent
+  ip          String
+  status      String    @default("open") // open | in_progress | done | rejected
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model SavedList {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     ListItem[]
+
+  @@index([userId])
+}
+
+/// User-owned saved contacts (deletable anytime by the user).
+model ListItem {
+  id         String       @id @default(cuid())
+  listId     String
+  list       SavedList    @relation(fields: [listId], references: [id], onDelete: Cascade)
+  firstName  String
+  lastName   String
+  domain     String
+  email      String?
+  status     ResultStatus
+  confidence Int          @default(0)
+  createdAt  DateTime     @default(now())
+
+  @@index([listId])
+}
+
+model BulkJob {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName   String
+  status     JobStatus @default(PENDING)
+  total      Int
+  processed  Int       @default(0)
+  found      Int       @default(0)
+  charged    Int       @default(0)
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  expiresAt  DateTime
+  rows       BulkRow[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model BulkRow {
+  id         String        @id @default(cuid())
+  jobId      String
+  job        BulkJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  idx        Int
+  firstName  String
+  lastName   String
+  domain     String
+  email      String?
+  status     ResultStatus?
+  confidence Int           @default(0)
+  done       Boolean       @default(false)
+
+  @@index([jobId, done, idx])
+}
